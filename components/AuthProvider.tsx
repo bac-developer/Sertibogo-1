@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
 import {
@@ -8,6 +8,7 @@ import {
   authorizeGmailScope,
   BOOTSTRAPPED_ADMIN_EMAIL,
   db,
+  formatFirebaseAuthError,
   getCachedGmailToken,
   logOut,
   signInWithGoogle,
@@ -24,6 +25,7 @@ interface AuthContextValue {
   isVerified: boolean;
   isSigningIn: boolean;
   authError: string | null;
+  clearAuthError: () => void;
   signIn: () => Promise<void>;
   signOut: () => Promise<void>;
   ensureGmailToken: () => Promise<string | null>;
@@ -39,71 +41,102 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [gmailToken, setGmailToken] = useState<string | null>(null);
   const [isSigningIn, setIsSigningIn] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const inflightSyncRef = useRef<Map<string, Promise<UserAccount | null>>>(new Map());
 
   const syncUserDocument = useCallback(async (user: User): Promise<UserAccount | null> => {
-    const userPath = `users/${user.uid}`;
-    const userRef = doc(db, 'users', user.uid);
-    const isBootstrappedAdmin =
-      user.emailVerified && user.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL;
+    const existingSync = inflightSyncRef.current.get(user.uid);
+    if (existingSync) {
+      return existingSync;
+    }
 
-    try {
-      const snap = await getDoc(userRef);
-      if (snap.exists()) {
-        const data = snap.data() as UserAccount;
-        if (isBootstrappedAdmin && (!data.verified || data.role !== 'admin')) {
-          const updated: UserAccount = {
-            ...data,
-            role: 'admin',
-            verified: true,
-          };
-          await setDoc(
-            userRef,
-            {
-              uid: data.uid,
-              email: data.email,
-              displayName: data.displayName,
-              photoURL: data.photoURL,
+    const syncPromise = (async (): Promise<UserAccount | null> => {
+      if (!user.emailVerified) {
+        return null;
+      }
+
+      const userPath = `users/${user.uid}`;
+      const userRef = doc(db, 'users', user.uid);
+      const isBootstrappedAdmin =
+        user.emailVerified && user.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL;
+
+      try {
+        const snap = await getDoc(userRef);
+        if (snap.exists()) {
+          const data = snap.data() as UserAccount;
+          if (isBootstrappedAdmin) {
+            const adminRef = doc(db, 'admins', user.uid);
+            const adminSnap = await getDoc(adminRef);
+            if (!adminSnap.exists()) {
+              await setDoc(adminRef, {
+                uid: user.uid,
+                email: data.email || user.email || BOOTSTRAPPED_ADMIN_EMAIL,
+                grantedBy: 'system_bootstrap',
+                createdAt: serverTimestamp(),
+              });
+            }
+          }
+          if (isBootstrappedAdmin && (!data.verified || data.role !== 'admin')) {
+            const updated: UserAccount = {
+              ...data,
               role: 'admin',
               verified: true,
-              createdAt: data.createdAt,
-              updatedAt: serverTimestamp(),
-            },
-            { merge: false }
-          );
-          return updated;
+            };
+            await setDoc(
+              userRef,
+              {
+                uid: data.uid,
+                email: data.email,
+                displayName: data.displayName,
+                photoURL: data.photoURL,
+                role: 'admin',
+                verified: true,
+                createdAt: data.createdAt,
+                updatedAt: serverTimestamp(),
+              },
+              { merge: false }
+            );
+            return updated;
+          }
+          return data;
         }
-        return data;
-      }
 
-      const newProfile: UserAccount = {
-        uid: user.uid,
-        email: (user.email || 'user@example.com').slice(0, 200),
-        displayName: (user.displayName || user.email || 'Pengguna Google').slice(0, 120),
-        photoURL: (user.photoURL || '').slice(0, 500),
-        role: isBootstrappedAdmin ? 'admin' : 'pending',
-        verified: isBootstrappedAdmin,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      };
+        const newProfile: UserAccount = {
+          uid: user.uid,
+          email: (user.email || 'user@example.com').slice(0, 200),
+          displayName: (user.displayName || user.email || 'Pengguna Google').slice(0, 120),
+          photoURL: (user.photoURL || '').slice(0, 500),
+          role: isBootstrappedAdmin ? 'admin' : 'pending',
+          verified: isBootstrappedAdmin,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        };
 
-      await setDoc(userRef, newProfile);
+        await setDoc(userRef, newProfile);
 
-      if (isBootstrappedAdmin) {
-        const adminRef = doc(db, 'admins', user.uid);
-        const adminSnap = await getDoc(adminRef);
-        if (!adminSnap.exists()) {
-          await setDoc(adminRef, {
-            uid: user.uid,
-            email: newProfile.email,
-            grantedBy: 'system_bootstrap',
-            createdAt: serverTimestamp(),
-          });
+        if (isBootstrappedAdmin) {
+          const adminRef = doc(db, 'admins', user.uid);
+          const adminSnap = await getDoc(adminRef);
+          if (!adminSnap.exists()) {
+            await setDoc(adminRef, {
+              uid: user.uid,
+              email: newProfile.email,
+              grantedBy: 'system_bootstrap',
+              createdAt: serverTimestamp(),
+            });
+          }
         }
-      }
 
-      return newProfile;
-    } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, userPath);
+        return newProfile;
+      } catch (error) {
+        handleFirestoreError(error, OperationType.WRITE, userPath);
+      }
+    })();
+
+    inflightSyncRef.current.set(user.uid, syncPromise);
+    try {
+      return await syncPromise;
+    } finally {
+      inflightSyncRef.current.delete(user.uid);
     }
   }, []);
 
@@ -117,7 +150,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           setUserProfile(profile);
           setAuthError(null);
         } catch (err) {
-          setAuthError(err instanceof Error ? err.message : 'Gagal memuat profil pengguna.');
+          setAuthError(formatFirebaseAuthError(err));
         }
       } else {
         setUserProfile(null);
@@ -132,14 +165,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setIsSigningIn(true);
     setAuthError(null);
     try {
-      const { user, accessToken } = await signInWithGoogle();
-      setGmailToken(accessToken);
+      const { user } = await signInWithGoogle();
       const profile = await syncUserDocument(user);
       setUserProfile(profile);
     } catch (err) {
-      setAuthError(
-        err instanceof Error ? err.message : 'Gagal masuk dengan akun Google.'
-      );
+      setAuthError(formatFirebaseAuthError(err));
     } finally {
       setIsSigningIn(false);
     }
@@ -149,6 +179,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await logOut();
     setUserProfile(null);
     setGmailToken(null);
+    setAuthError(null);
   }, []);
 
   const ensureGmailToken = useCallback(async (): Promise<string | null> => {
@@ -191,6 +222,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         isVerified,
         isSigningIn,
         authError,
+        clearAuthError: () => setAuthError(null),
         signIn,
         signOut: signOutHandler,
         ensureGmailToken,

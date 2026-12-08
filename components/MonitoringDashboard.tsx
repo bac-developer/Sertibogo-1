@@ -26,7 +26,7 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
-import { db } from '@/lib/firebase';
+import { clearCachedGmailToken, db, formatFirebaseAuthError } from '@/lib/firebase';
 import { handleFirestoreError, OperationType } from '@/lib/firestoreErrors';
 import { generateA4LandscapePdfFromElement, triggerBlobDownload } from '@/lib/pdfGenerator';
 import { formatIndonesianDate, getTemplateById } from '@/lib/templates';
@@ -34,6 +34,7 @@ import { CertificateDraft, CertificateRecord, RecipientRole } from '@/lib/types'
 import { useAuth } from './AuthProvider';
 import { CertificateCanvas } from './CertificateCanvas';
 import { ScaledCertificatePreview } from './ScaledCertificatePreview';
+import { GoogleMarkSvg } from './TopNav';
 
 function recordToDraft(rec: CertificateRecord): CertificateDraft {
   const preset = getTemplateById(rec.templateId);
@@ -61,7 +62,7 @@ export function MonitoringDashboard({
 }: {
   onGoToGenerator: () => void;
 }) {
-  const { authReady, firebaseUser, isVerified, isAdmin, ensureGmailToken } = useAuth();
+  const { authReady, firebaseUser, isVerified, isAdmin, isSigningIn, signIn, ensureGmailToken } = useAuth();
   const [records, setRecords] = useState<CertificateRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
@@ -237,6 +238,9 @@ export function MonitoringDashboard({
       const certRef = doc(db, 'certificates', rec.id);
 
       if (!res.ok) {
+        if (res.status === 401 || res.status === 403) {
+          clearCachedGmailToken();
+        }
         try {
           await updateDoc(certRef, {
             emailStatus: 'gagal',
@@ -274,7 +278,7 @@ export function MonitoringDashboard({
     } catch (err) {
       setFeedback({
         type: 'error',
-        text: err instanceof Error ? err.message : 'Pengiriman email gagal.',
+        text: formatFirebaseAuthError(err),
       });
     } finally {
       setBusyId(null);
@@ -301,14 +305,25 @@ export function MonitoringDashboard({
 
   if (!firebaseUser) {
     return (
-      <div className="bg-white border border-slate-200 rounded-xl p-10 text-center max-w-xl mx-auto my-8">
-        <ShieldAlert className="w-8 h-8 text-[#162D4C] mx-auto mb-3" />
-        <h2 className="text-lg font-semibold text-slate-900">
-          Masuk untuk Memantau Sertifikat Terbit
-        </h2>
-        <p className="text-sm text-slate-600 mt-2">
-          Silakan masuk dengan akun Google Anda melalui tombol di kanan atas untuk mengakses dasbor pemantauan sertifikat terbit SD Bopkri Gondolayu.
-        </p>
+      <div className="bg-white border border-slate-200 rounded-xl p-10 text-center max-w-xl mx-auto my-8 space-y-4">
+        <ShieldAlert className="w-8 h-8 text-[#162D4C] mx-auto" />
+        <div>
+          <h2 className="text-lg font-semibold text-slate-900">
+            Masuk untuk Memantau Sertifikat Terbit
+          </h2>
+          <p className="text-sm text-slate-600 mt-2">
+            Silakan masuk dengan akun Google Anda untuk mengakses dasbor pemantauan sertifikat terbit SD Bopkri Gondolayu.
+          </p>
+        </div>
+        <button
+          type="button"
+          disabled={isSigningIn}
+          onClick={() => void signIn()}
+          className="inline-flex items-center gap-2.5 px-4 py-2.5 text-xs font-semibold text-slate-800 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap cursor-pointer disabled:opacity-60"
+        >
+          <GoogleMarkSvg />
+          {isSigningIn ? 'Menghubungkan...' : 'Masuk dengan Google'}
+        </button>
       </div>
     );
   }

@@ -15,7 +15,7 @@ import {
   Users,
 } from 'lucide-react';
 import { collection, doc, serverTimestamp, writeBatch } from 'firebase/firestore';
-import { db } from '@/lib/firebase';
+import { clearCachedGmailToken, db, formatFirebaseAuthError } from '@/lib/firebase';
 import { handleFirestoreError, OperationType } from '@/lib/firestoreErrors';
 import { downloadSampleExcelTemplate, parseRecipientsExcel } from '@/lib/excelParser';
 import {
@@ -42,6 +42,7 @@ import { CertificateCanvas } from './CertificateCanvas';
 import { PreviewVerificationModal } from './PreviewVerificationModal';
 import { ScaledCertificatePreview } from './ScaledCertificatePreview';
 import { TemplateFrameSvg } from './TemplateFrames';
+import { GoogleMarkSvg } from './TopNav';
 
 interface CertificateGeneratorProps {
   onNavigateTab: (tab: 'generator' | 'preview' | 'dashboard' | 'admin') => void;
@@ -58,7 +59,7 @@ export function CertificateGenerator({
   recipients,
   setRecipients,
 }: CertificateGeneratorProps) {
-  const { firebaseUser, userProfile, isVerified, ensureGmailToken } = useAuth();
+  const { firebaseUser, userProfile, isVerified, isSigningIn, signIn, ensureGmailToken } = useAuth();
   const [inputMode, setInputMode] = useState<'single' | 'excel'>(
     recipients.length > 0 ? 'excel' : 'single'
   );
@@ -324,7 +325,7 @@ export function CertificateGenerator({
         setProgressText('');
         setStatusMessage({
           type: 'error',
-          text: err instanceof Error ? err.message : 'Otorisasi Gmail gagal.',
+          text: formatFirebaseAuthError(err),
         });
         return;
       }
@@ -392,6 +393,9 @@ export function CertificateGenerator({
             emailSentAt = new Date().toISOString();
             sentSuccessCount++;
           } else {
+            if (mailRes.status === 401 || mailRes.status === 403) {
+              clearCachedGmailToken();
+            }
             emailStatus = 'gagal';
             sentFailCount++;
           }
@@ -531,6 +535,15 @@ export function CertificateGenerator({
               </p>
             </div>
           </div>
+          <button
+            type="button"
+            disabled={isSigningIn}
+            onClick={() => void signIn()}
+            className="inline-flex items-center gap-2.5 px-4 py-2 text-xs font-semibold text-slate-800 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60 self-start sm:self-center"
+          >
+            <GoogleMarkSvg />
+            {isSigningIn ? 'Menghubungkan...' : 'Masuk dengan Google'}
+          </button>
         </div>
       ) : !isVerified ? (
         <div className="bg-amber-50 border border-amber-200 rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
