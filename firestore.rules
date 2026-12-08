@@ -1,0 +1,154 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+    function isSignedIn() { return request.auth != null; }
+    function isVerifiedEmail() { return isSignedIn() && request.auth.token.email_verified == true; }
+    function isOwner(userId) { return isSignedIn() && request.auth.uid == userId; }
+    function isValidId(id) { return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$'); }
+
+    function isAdmin() {
+      return isVerifiedEmail() && (
+        request.auth.token.email == 'ppdb.sdbogota@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isVerifiedOperator() {
+      return isVerifiedEmail() && (
+        isAdmin() ||
+        (
+          exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.verified == true &&
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['operator', 'admin']
+        )
+      );
+    }
+
+    function isValidUserAccount(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'photoURL', 'role', 'verified', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'displayName', 'photoURL', 'role', 'verified', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+        data.photoURL is string && data.photoURL.size() <= 500 &&
+        data.role in ['pending', 'operator', 'admin'] &&
+        data.verified is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdminMember(data) {
+      return data.keys().hasAll(['uid', 'email', 'grantedBy', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'grantedBy', 'createdAt']) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        data.grantedBy is string && data.grantedBy.size() >= 1 && data.grantedBy.size() <= 128 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidCertificateRecord(data) {
+      return data.keys().hasAll([
+          'certificateNumber', 'recipientName', 'recipientEmail', 'recipientRole',
+          'activityType', 'certificateTitle', 'principalName', 'eventDate',
+          'templateId', 'templateLabel', 'citationText', 'emailStatus',
+          'emailSentAt', 'batchId', 'issuedByUid', 'issuedByName', 'status',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'certificateNumber', 'recipientName', 'recipientEmail', 'recipientRole',
+          'activityType', 'certificateTitle', 'principalName', 'eventDate',
+          'templateId', 'templateLabel', 'citationText', 'emailStatus',
+          'emailSentAt', 'batchId', 'issuedByUid', 'issuedByName', 'status',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.certificateNumber is string && data.certificateNumber.size() >= 3 && data.certificateNumber.size() <= 80 &&
+        data.recipientName is string && data.recipientName.size() >= 1 && data.recipientName.size() <= 150 &&
+        data.recipientEmail is string && data.recipientEmail.size() <= 200 &&
+        data.recipientRole in ['Peserta Pelatihan', 'Murid', 'Pengisi Pelatihan'] &&
+        data.activityType is string && data.activityType.size() >= 1 && data.activityType.size() <= 150 &&
+        data.certificateTitle is string && data.certificateTitle.size() >= 1 && data.certificateTitle.size() <= 180 &&
+        data.principalName is string && data.principalName.size() >= 1 && data.principalName.size() <= 150 &&
+        data.eventDate is string && data.eventDate.size() >= 1 && data.eventDate.size() <= 60 &&
+        data.templateId is string && data.templateId.size() >= 1 && data.templateId.size() <= 80 &&
+        data.templateLabel is string && data.templateLabel.size() >= 1 && data.templateLabel.size() <= 120 &&
+        data.citationText is string && data.citationText.size() >= 1 && data.citationText.size() <= 600 &&
+        data.emailStatus in ['belum_dikirim', 'terkirim', 'gagal'] &&
+        data.emailSentAt is string && data.emailSentAt.size() <= 60 &&
+        data.batchId is string && data.batchId.size() <= 128 &&
+        isValidId(data.issuedByUid) &&
+        data.issuedByName is string && data.issuedByName.size() >= 1 && data.issuedByName.size() <= 120 &&
+        data.status in ['terbit', 'dibatalkan'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidGenerationBatch(data) {
+      return data.keys().hasAll([
+          'title', 'activityType', 'recipientRole', 'totalCount',
+          'sentCount', 'issuedByUid', 'issuedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'title', 'activityType', 'recipientRole', 'totalCount',
+          'sentCount', 'issuedByUid', 'issuedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 180 &&
+        data.activityType is string && data.activityType.size() >= 1 && data.activityType.size() <= 150 &&
+        data.recipientRole in ['Peserta Pelatihan', 'Murid', 'Pengisi Pelatihan'] &&
+        data.totalCount is int && data.totalCount >= 1 && data.totalCount <= 500 &&
+        data.sentCount is int && data.sentCount >= 0 && data.sentCount <= 500 &&
+        isValidId(data.issuedByUid) &&
+        data.issuedByName is string && data.issuedByName.size() >= 1 && data.issuedByName.size() <= 120 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerifiedEmail() && isValidId(userId) && isOwner(userId) && isValidUserAccount(incoming()) &&
+        incoming().uid == request.auth.uid && incoming().createdAt == request.time && incoming().updatedAt == request.time &&
+        (isAdmin() || (incoming().role == 'pending' && incoming().verified == false));
+      allow update: if isVerifiedEmail() && isValidId(userId) && isValidUserAccount(incoming()) &&
+        incoming().uid == existing().uid && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+        (isAdmin() || (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'updatedAt'])));
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(userId) && isValidAdminMember(incoming()) && incoming().uid == userId && incoming().createdAt == request.time;
+      allow update: if isAdmin() && isValidId(userId) && isValidAdminMember(incoming()) && incoming().uid == existing().uid && incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    match /certificates/{certificateId} {
+      allow get: if isValidId(certificateId) && (isVerifiedOperator() || (isSignedIn() && existing().issuedByUid == request.auth.uid));
+      allow list: if isVerifiedOperator() || (isSignedIn() && resource.data.issuedByUid == request.auth.uid);
+      allow create: if isVerifiedOperator() && isValidId(certificateId) && isValidCertificateRecord(incoming()) &&
+        incoming().issuedByUid == request.auth.uid && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isVerifiedOperator() && isValidId(certificateId) && isValidCertificateRecord(incoming()) &&
+        incoming().issuedByUid == existing().issuedByUid && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+        (isAdmin() || (existing().status != 'dibatalkan' && incoming().diff(existing()).affectedKeys().hasOnly(['emailStatus', 'emailSentAt', 'updatedAt'])));
+      allow delete: if isAdmin() && isValidId(certificateId);
+    }
+
+    match /batches/{batchId} {
+      allow get: if isValidId(batchId) && (isVerifiedOperator() || (isSignedIn() && existing().issuedByUid == request.auth.uid));
+      allow list: if isVerifiedOperator() || (isSignedIn() && resource.data.issuedByUid == request.auth.uid);
+      allow create: if isVerifiedOperator() && isValidId(batchId) && isValidGenerationBatch(incoming()) &&
+        incoming().issuedByUid == request.auth.uid && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isVerifiedOperator() && isValidId(batchId) && isValidGenerationBatch(incoming()) &&
+        incoming().issuedByUid == existing().issuedByUid && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+        (isAdmin() || incoming().diff(existing()).affectedKeys().hasOnly(['sentCount', 'updatedAt']));
+      allow delete: if isAdmin() && isValidId(batchId);
+    }
+  }
+}

@@ -1,0 +1,103 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Authenticated Google account with admin-verified access tier for Sertibogo portal.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "photoURL": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "role": { "type": "string", "enum": ["pending", "operator", "admin"] },
+        "verified": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "photoURL", "role", "verified", "createdAt", "updatedAt"]
+    },
+    "AdminMember": {
+      "title": "AdminMember",
+      "description": "Explicit admin allowlist document granting elevated verification and management privileges.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "grantedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "grantedBy", "createdAt"]
+    },
+    "CertificateRecord": {
+      "title": "CertificateRecord",
+      "description": "Issued A4 landscape certificate record for SD Bopkri Gondolayu.",
+      "type": "object",
+      "properties": {
+        "certificateNumber": { "type": "string", "minLength": 3, "maxLength": 80 },
+        "recipientName": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "recipientEmail": { "type": "string", "minLength": 0, "maxLength": 200 },
+        "recipientRole": { "type": "string", "enum": ["Peserta Pelatihan", "Murid", "Pengisi Pelatihan"] },
+        "activityType": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "certificateTitle": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "principalName": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "eventDate": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "templateId": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "templateLabel": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "citationText": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "emailStatus": { "type": "string", "enum": ["belum_dikirim", "terkirim", "gagal"] },
+        "emailSentAt": { "type": "string", "minLength": 0, "maxLength": 60 },
+        "batchId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "issuedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "issuedByName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "status": { "type": "string", "enum": ["terbit", "dibatalkan"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "certificateNumber", "recipientName", "recipientEmail", "recipientRole",
+        "activityType", "certificateTitle", "principalName", "eventDate",
+        "templateId", "templateLabel", "citationText", "emailStatus",
+        "emailSentAt", "batchId", "issuedByUid", "issuedByName", "status",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "GenerationBatch": {
+      "title": "GenerationBatch",
+      "description": "Batch summary for single or Excel-uploaded certificate generation runs.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "activityType": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "recipientRole": { "type": "string", "enum": ["Peserta Pelatihan", "Murid", "Pengisi Pelatihan"] },
+        "totalCount": { "type": "integer" },
+        "sentCount": { "type": "integer" },
+        "issuedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "issuedByName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "title", "activityType", "recipientRole", "totalCount",
+        "sentCount", "issuedByUid", "issuedByName", "createdAt", "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Registered Google user profiles with admin-controlled verification status and role."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminMember" },
+      "description": "Allowlist of elevated administrators verified to approve users and manage certificates."
+    },
+    "/certificates/{certificateId}": {
+      "schema": { "$ref": "#/entities/CertificateRecord" },
+      "description": "Issued certificates tracked in the monitoring dashboard."
+    },
+    "/batches/{batchId}": {
+      "schema": { "$ref": "#/entities/GenerationBatch" },
+      "description": "Bulk Excel and single generation batch audit summaries."
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Sertibogo — Portal Sertifikat SD Bopkri Gondolayu",
+  "description": "Portal otomatisasi sertifikat A4 landscape dengan stempel resmi SD Bopkri Gondolayu, unggah Excel massal, pratinjau verifikasi akhir, pengiriman Gmail otomatis, dan dasbor pemantauan terbit.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
